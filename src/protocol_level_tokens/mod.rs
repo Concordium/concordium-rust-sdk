@@ -14,7 +14,7 @@ mod token_event;
 mod token_info;
 mod token_reject_reason;
 
-pub use lock_config::{LockCapability, LockConfig, LockConfigV0, LockRole, LockVariant};
+pub use lock_config::{LockConfig, LockConfigV0, LockRole};
 pub use lock_info::{LockConfigurationResponse, LockInfo, LockInfoResponse};
 pub use operation_event::*;
 pub use protocol_level_locks::*;

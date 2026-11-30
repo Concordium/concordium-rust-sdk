@@ -1,3 +1,4 @@
+use crate::v2::Upward;
 use cbor::{CborDeserialize, CborSerialize};
 use concordium_base::{
     common::{
@@ -8,7 +9,7 @@ use concordium_base::{
         types::TransactionTime,
         CborDeserialize, CborSerialize,
     },
-    protocol_level_locks::LockRecipients,
+    protocol_level_locks::{LockCapability, LockRecipients, LockVariant},
     protocol_level_tokens::{CborHolderAccount, RawCbor, TokenId},
 };
 
@@ -24,7 +25,7 @@ pub enum LockConfig {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct LockConfigV0 {
     /// Variant specified at creation.
-    pub variant: LockVariant,
+    pub variant: Upward<LockVariant, String>,
     /// Accounts permitted to receive locked funds.
     pub recipients: LockRecipients,
     /// Accounts permitted to hold locked funds.
@@ -39,76 +40,42 @@ pub struct LockConfigV0 {
     pub metadata: Option<RawCbor>,
 }
 
-/// Lock variant reported by the node.
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub enum LockVariant {
-    /// Simple lock created with `simpleV0`.
-    SimpleV0,
-    /// An unrecognized variant.
-    Unknown(String),
-}
-
-impl LockVariant {
-    /// Return the variant, including unrecognized names unchanged.
-    pub fn as_str(&self) -> &str {
+impl CborSerialize for Upward<LockVariant, String> {
+    fn serialize<C: CborEncoder>(&self, encoder: C) -> Result<(), C::WriteError> {
         match self {
-            Self::SimpleV0 => "simpleV0",
-            Self::Unknown(name) => name,
+            Self::Known(variant) => variant.serialize(encoder),
+            Self::Unknown(name) => name.serialize(encoder),
         }
     }
 }
 
-impl CborSerialize for LockVariant {
-    fn serialize<C: CborEncoder>(&self, encoder: C) -> Result<(), C::WriteError> {
-        encoder.encode_text(self.as_str())
-    }
-}
-
-impl CborDeserialize for LockVariant {
+impl CborDeserialize for Upward<LockVariant, String> {
     fn deserialize<C: CborDecoder>(decoder: C) -> CborSerializationResult<Self> {
         let name = String::deserialize(decoder)?;
         Ok(match name.as_str() {
-            "simpleV0" => Self::SimpleV0,
+            "simpleV0" => Self::Known(LockVariant::SimpleV0),
             _ => Self::Unknown(name),
         })
     }
 }
 
-/// Effective operation capability reported by the node.
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub enum LockCapability {
-    /// Authorizes funding the lock.
-    Fund,
-    /// Authorizes releasing funds to their owner.
-    Release,
-    /// Authorizes sending funds, subject to token policies.
-    Send,
-    /// Authorizes cancelling the lock before expiry.
-    Cancel,
-    /// An unrecognized capability.
-    Unknown(String),
-}
-
-impl CborSerialize for LockCapability {
+impl CborSerialize for Upward<LockCapability, String> {
     fn serialize<C: CborEncoder>(&self, encoder: C) -> Result<(), C::WriteError> {
-        encoder.encode_text(match self {
-            Self::Fund => "fund",
-            Self::Release => "release",
-            Self::Send => "send",
-            Self::Cancel => "cancel",
-            Self::Unknown(name) => name,
-        })
+        match self {
+            Self::Known(capability) => capability.serialize(encoder),
+            Self::Unknown(name) => name.serialize(encoder),
+        }
     }
 }
 
-impl CborDeserialize for LockCapability {
+impl CborDeserialize for Upward<LockCapability, String> {
     fn deserialize<C: CborDecoder>(decoder: C) -> CborSerializationResult<Self> {
         let name = String::deserialize(decoder)?;
         Ok(match name.as_str() {
-            "fund" => Self::Fund,
-            "release" => Self::Release,
-            "send" => Self::Send,
-            "cancel" => Self::Cancel,
+            "fund" => Self::Known(LockCapability::Fund),
+            "release" => Self::Known(LockCapability::Release),
+            "send" => Self::Known(LockCapability::Send),
+            "cancel" => Self::Known(LockCapability::Cancel),
             _ => Self::Unknown(name),
         })
     }
@@ -120,7 +87,7 @@ pub struct LockRole {
     /// Account receiving the capabilities.
     pub account: CborHolderAccount,
     /// Effective capabilities, which may include unrecognized capabilities.
-    pub roles: Vec<LockCapability>,
+    pub roles: Vec<Upward<LockCapability, String>>,
 }
 
 impl CborSerialize for LockConfig {
@@ -188,7 +155,7 @@ impl CborDeserialize for LockConfig {
         struct WireConfigV0 {
             #[cbor(key = "version")]
             _version: u64,
-            variant: LockVariant,
+            variant: Upward<LockVariant, String>,
             recipients: LockRecipients,
             holders: Vec<CborHolderAccount>,
             expiry: TransactionTime,
@@ -216,23 +183,23 @@ impl CborDeserialize for LockConfig {
 mod tests {
     use super::*;
     use crate::v2::upward::CborUpward;
-    use concordium_base::{contracts_common::AccountAddress, protocol_level_locks as base};
+    use concordium_base::contracts_common::AccountAddress;
 
     const ACCOUNT: AccountAddress = AccountAddress([1; 32]);
 
     fn sdk_config(recipients: LockRecipients, metadata: Option<RawCbor>) -> LockConfigV0 {
         LockConfigV0 {
-            variant: LockVariant::SimpleV0,
+            variant: Upward::Known(LockVariant::SimpleV0),
             recipients,
             holders: vec![ACCOUNT.into()],
             expiry: TransactionTime::from_seconds(1_804_806_000),
             roles: vec![LockRole {
                 account: ACCOUNT.into(),
                 roles: vec![
-                    LockCapability::Fund,
-                    LockCapability::Release,
-                    LockCapability::Send,
-                    LockCapability::Cancel,
+                    Upward::Known(LockCapability::Fund),
+                    Upward::Known(LockCapability::Release),
+                    Upward::Known(LockCapability::Send),
+                    Upward::Known(LockCapability::Cancel),
                 ],
             }],
             tokens: vec!["tT".parse().unwrap()],
@@ -241,45 +208,44 @@ mod tests {
     }
 
     #[test]
-    fn known_config_cross_decodes_with_base() {
-        for recipients in [
-            LockRecipients::Any,
+    fn known_config_matches_release_p11_fixture() {
+        // Output fixture from concordium-base release/p11's lock_config tests.
+        let bytes = hex::decode(concat!(
+            "a765726f6c657381a265726f6c6573826466756e646473656e64676163636f756e74",
+            "d99d73a201d99d71a1011903970358200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+            "66657870697279c11a6b93277066746f6b656e738162745467686f6c6465727381",
+            "d99d73a201d99d71a1011903970358200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+            "6776617269616e746873696d706c6556306776657273696f6e006a726563697069656e747363616e79",
+        ))
+        .unwrap();
+        let account = AccountAddress(std::array::from_fn(|i| (i + 1) as u8));
+        let mut config = sdk_config(LockRecipients::Any, None);
+        config.holders = vec![account.into()];
+        config.roles = vec![LockRole {
+            account: account.into(),
+            roles: vec![
+                Upward::Known(LockCapability::Fund),
+                Upward::Known(LockCapability::Send),
+            ],
+        }];
+        let expected = CborUpward::Known(LockConfig::V0(config));
+        assert_eq!(
+            cbor::cbor_decode::<CborUpward<LockConfig>>(&bytes).unwrap(),
+            expected
+        );
+        assert_eq!(cbor::cbor_encode(&expected), bytes);
+    }
+
+    #[test]
+    fn limited_config_round_trips_with_opaque_metadata() {
+        let config = LockConfig::V0(sdk_config(
             LockRecipients::Limited(vec![ACCOUNT.into()]),
-        ] {
-            for metadata in [None, Some(RawCbor::from(vec![0xff, 0x01]))] {
-                let sdk = sdk_config(recipients.clone(), metadata);
-                let base = base::LockConfig::V0(base::LockConfigV0 {
-                    variant: base::LockVariant::SimpleV0,
-                    recipients: sdk.recipients.clone(),
-                    holders: sdk.holders.clone(),
-                    expiry: sdk.expiry,
-                    roles: vec![base::LockRole {
-                        account: ACCOUNT.into(),
-                        roles: vec![
-                            base::LockCapability::Fund,
-                            base::LockCapability::Release,
-                            base::LockCapability::Send,
-                            base::LockCapability::Cancel,
-                        ],
-                    }],
-                    tokens: sdk.tokens.clone(),
-                    metadata: sdk.metadata.clone(),
-                });
-                assert_eq!(sdk.variant.as_str(), "simpleV0");
-                let sdk = LockConfig::V0(sdk);
-                let encoded = cbor::cbor_encode(&base);
-                assert_eq!(
-                    cbor::cbor_decode::<CborUpward<LockConfig>>(encoded)
-                        .unwrap()
-                        .known(),
-                    Some(sdk.clone())
-                );
-                assert_eq!(
-                    cbor::cbor_decode::<base::LockConfig>(cbor::cbor_encode(&sdk)).unwrap(),
-                    base
-                );
-            }
-        }
+            Some(RawCbor::from(vec![0xff, 0x01])),
+        ));
+        assert_eq!(
+            cbor::cbor_decode::<LockConfig>(cbor::cbor_encode(&config)).unwrap(),
+            config
+        );
     }
 
     #[test]
@@ -335,10 +301,10 @@ mod tests {
         let Some(LockConfig::V0(config)) = decoded.as_known() else {
             panic!("expected a known version-zero configuration");
         };
-        assert_eq!(config.variant.as_str(), "futureVariant");
+        assert_eq!(config.variant, Upward::Unknown("futureVariant".into()));
         assert_eq!(
             config.roles[0].roles.last(),
-            Some(&LockCapability::Unknown("futureCapability".into()))
+            Some(&Upward::Unknown("futureCapability".into()))
         );
         assert_eq!(cbor::cbor_encode(&decoded), bytes);
     }

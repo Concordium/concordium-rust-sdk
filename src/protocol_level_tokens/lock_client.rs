@@ -16,7 +16,7 @@ use crate::{
     endpoints,
     protocol_level_tokens::{
         LockCapability, LockConfig, LockConfigV0, LockEvent, LockInfo, LockInfoResponse,
-        LockVariant, OperationEvent, TokenAccountState,
+        OperationEvent, TokenAccountState,
     },
     types::{AccountTransactionEffects, BlockItemSummaryDetails, WalletAccount},
     v2::{BlockIdentifier, Client, QueryError, QueryResponse, RPCError, Upward},
@@ -833,12 +833,12 @@ impl Validate for LockConfig {
 
 fn supported_config(config: &LockConfig) -> LockResult<&LockConfigV0> {
     let LockConfig::V0(config) = config;
-    if matches!(config.variant, LockVariant::Unknown(_))
+    if matches!(config.variant, Upward::Unknown(_))
         || config
             .roles
             .iter()
             .flat_map(|role| &role.roles)
-            .any(|capability| matches!(capability, LockCapability::Unknown(_)))
+            .any(|capability| matches!(capability, Upward::Unknown(_)))
     {
         return Err(LockError::UnsupportedConfiguration);
     }
@@ -859,6 +859,7 @@ fn ensure_capability(
     sender: AccountAddress,
     capability: LockCapability,
 ) -> LockResult<()> {
+    let capability = Upward::Known(capability);
     if config
         .roles
         .iter()
@@ -1039,7 +1040,7 @@ mod tests {
     };
     use crate::{
         protocol_level_tokens::{
-            LockCreateEvent, LockDestroyEvent, LockRole, OperationEvent, TokenEvent,
+            LockCreateEvent, LockDestroyEvent, LockRole, LockVariant, OperationEvent, TokenEvent,
             TokenEventDetails,
         },
         types::hashes::TransactionHash,
@@ -1088,17 +1089,17 @@ mod tests {
         LockInfo {
             lock: LockId::new(10001, 5, 0),
             config: Upward::Known(LockConfig::V0(LockConfigV0 {
-                variant: LockVariant::SimpleV0,
+                variant: Upward::Known(LockVariant::SimpleV0),
                 recipients: LockRecipients::Limited(vec![holder(ADDRESS)]),
                 holders: vec![holder(ADDRESS)],
                 expiry: TransactionTime::seconds_after(3600),
                 roles: vec![LockRole {
                     account: holder(ADDRESS),
                     roles: vec![
-                        LockCapability::Fund,
-                        LockCapability::Send,
-                        LockCapability::Release,
-                        LockCapability::Cancel,
+                        Upward::Known(LockCapability::Fund),
+                        Upward::Known(LockCapability::Send),
+                        Upward::Known(LockCapability::Release),
+                        Upward::Known(LockCapability::Cancel),
                     ],
                 }],
                 tokens: vec!["CCD".parse().unwrap()],

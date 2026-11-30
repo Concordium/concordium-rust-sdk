@@ -75,8 +75,9 @@ impl TryFrom<generated::LockInfo> for LockInfoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol_level_tokens::{
-        LockConfigV0, LockRecipients, LockVariant, LockedTokenAmount, TokenAmount,
+    use crate::{
+        protocol_level_tokens::{LockConfigV0, LockRecipients, LockedTokenAmount, TokenAmount},
+        v2::Upward,
     };
     use concordium_base::{
         common::{cbor::value::Value, types::TransactionTime},
@@ -119,7 +120,7 @@ mod tests {
     #[test]
     fn decode_lock_config_preserves_unknown_variant() {
         let config = LockConfig::V0(LockConfigV0 {
-            variant: LockVariant::Unknown("futureVariant".into()),
+            variant: Upward::Unknown("futureVariant".into()),
             recipients: LockRecipients::Any,
             holders: vec![AccountAddress([1; 32]).into()],
             expiry: TransactionTime::from_seconds(1_804_806_000),
