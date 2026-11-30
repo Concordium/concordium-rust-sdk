@@ -1960,11 +1960,7 @@ impl TryFrom<AccountTransactionEffects> for super::types::AccountTransactionEffe
                         ),
                     }
                 },
-                reject_reason: n
-                    .reject_reason
-                    .map(super::types::RejectReason::try_from)
-                    .transpose()?
-                    .into(),
+                reject_reason: n.reject_reason.require()?.try_into()?,
             }),
             account_transaction_effects::Effect::AccountTransfer(at) => {
                 let amount = at.amount.require()?.into();
@@ -2451,11 +2447,23 @@ impl From<ContractEvent> for super::types::smart_contracts::ContractEvent {
     }
 }
 
-impl TryFrom<RejectReason> for super::types::RejectReason {
+impl TryFrom<RejectReason> for Upward<super::types::RejectReason> {
     type Error = tonic::Status;
 
     fn try_from(value: RejectReason) -> Result<Self, Self::Error> {
-        Ok(match value.reason.require()? {
+        Ok(value
+            .reason
+            .map(super::types::RejectReason::try_from)
+            .transpose()?
+            .into())
+    }
+}
+
+impl TryFrom<reject_reason::Reason> for super::types::RejectReason {
+    type Error = tonic::Status;
+
+    fn try_from(value: reject_reason::Reason) -> Result<Self, Self::Error> {
+        Ok(match value {
             reject_reason::Reason::ModuleNotWf(_) => Self::ModuleNotWF,
             reject_reason::Reason::ModuleHashAlreadyExists(v) => Self::ModuleHashAlreadyExists {
                 contents: v.try_into()?,
@@ -2755,7 +2763,7 @@ impl TryFrom<InvokeInstanceResponse> for super::types::smart_contracts::InvokeCo
         let result = match response.result.require()? {
             invoke_instance_response::Result::Failure(value) => InvokeContractResult::Failure {
                 return_value: value.return_value.map(|b| ReturnValue { value: b }),
-                reason: Upward::from(value.reason.map(TryFrom::try_from).transpose()?),
+                reason: value.reason.require()?.try_into()?,
                 used_energy: value.used_energy.require()?.into(),
             },
             invoke_instance_response::Result::Success(value) => InvokeContractResult::Success {
@@ -6286,8 +6294,36 @@ mod test {
     }
 
     #[test]
+    fn invoke_failure_preserves_unknown_reject_reason() {
+        use prost::Message;
+
+        // Failure with zero energy and a reject reason containing an unknown field (127).
+        let response = InvokeInstanceResponse::decode(&[0x12, 7, 0x12, 0, 0x1a, 3, 0xfa, 7, 0][..])
+            .expect("decode invocation response");
+        let result = crate::types::smart_contracts::InvokeContractResult::try_from(response)
+            .expect("convert invocation failure with an unknown reject reason");
+        assert!(matches!(
+            result,
+            crate::types::smart_contracts::InvokeContractResult::Failure {
+                reason: Upward::Unknown(()),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn malformed_known_reject_reason_is_an_error() {
+        let result = Upward::<crate::types::RejectReason>::try_from(RejectReason {
+            reason: Some(reject_reason::Reason::InvalidAccountReference(
+                AccountAddress::default(),
+            )),
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn test_lock_duration_too_long_conversion_preserves_lock_id() {
-        let converted = crate::types::RejectReason::try_from(RejectReason {
+        let converted = Upward::<crate::types::RejectReason>::try_from(RejectReason {
             reason: Some(reject_reason::Reason::LockDurationTooLong(
                 generated::plt::LockId {
                     account_index: 13,
@@ -6300,7 +6336,7 @@ mod test {
 
         assert!(matches!(
             converted,
-            crate::types::RejectReason::LockDurationTooLong { lock_id }
+            Upward::Known(crate::types::RejectReason::LockDurationTooLong { lock_id })
                 if lock_id.account_index == 13
                     && lock_id.sequence_number == 17
                     && lock_id.creation_order == 19
