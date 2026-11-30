@@ -129,7 +129,7 @@ pub enum ErrorResult {
         /// Energy used by the execution.
         used_energy: Energy,
         /// Contract execution failed for the given reason.
-        reason: RejectReason,
+        reason: Upward<RejectReason>,
     },
 }
 

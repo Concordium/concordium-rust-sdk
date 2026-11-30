@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Unknown gRPC reject-reason variants now decode as `Upward::Unknown` instead of failing the response. 
+- **BREAKING:** Dry-run invocation failures now expose `Upward<RejectReason>` as well.
+
 - **BREAKING:** `AccountTransactionEffects::TokenUpdate::events` is changed to consist of `Upward<OperationEvent>` instead of `TokenEvent`, supporting unified token/lock events and per-event forward compatibility.
 
 - **BREAKING (devnet):** Removed Meta Update transaction and construction APIs. Token Update now has `Scoped` (`TokenOperations`) and `Unscoped` (`Operations`) payloads.
