@@ -1,3 +1,7 @@
+## 10.0.1
+
+- Unknown gRPC reject-reason variants now decode as `Upward::Unknown` instead of failing the response. This applies to failed contract invocations and rejected transactions; a missing reject-reason message now returns an error. Dry-run behavior is unchanged.
+
 ## 10.0.0
 
 - Updated `concordium_base` and `concordium-smart-contract-engine` dependencies.
