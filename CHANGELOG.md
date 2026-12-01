@@ -1,6 +1,6 @@
 ## 10.0.1
 
-- Failed contract invocations and rejected transactions now decode unknown gRPC reject-reason variants as `Upward::Unknown`. Responses with a missing reject-reason message now return an error. Dry-run behavior is unchanged.
+- Unknown gRPC reject-reason variants now decode as `Upward::Unknown` instead of failing the response. This applies to failed contract invocations and rejected transactions; a missing reject-reason message now returns an error. Dry-run behavior is unchanged.
 
 ## 10.0.0
 
