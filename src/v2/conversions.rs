@@ -1937,11 +1937,7 @@ impl TryFrom<AccountTransactionEffects> for super::types::AccountTransactionEffe
                         ),
                     }
                 },
-                reject_reason: n
-                    .reject_reason
-                    .map(super::types::RejectReason::try_from)
-                    .transpose()?
-                    .into(),
+                reject_reason: n.reject_reason.require()?.try_into()?,
             }),
             account_transaction_effects::Effect::AccountTransfer(at) => {
                 let amount = at.amount.require()?.into();
@@ -2416,11 +2412,23 @@ impl From<ContractEvent> for super::types::smart_contracts::ContractEvent {
     }
 }
 
-impl TryFrom<RejectReason> for super::types::RejectReason {
+impl TryFrom<RejectReason> for Upward<super::types::RejectReason> {
     type Error = tonic::Status;
 
     fn try_from(value: RejectReason) -> Result<Self, Self::Error> {
-        Ok(match value.reason.require()? {
+        Ok(value
+            .reason
+            .map(super::types::RejectReason::try_from)
+            .transpose()?
+            .into())
+    }
+}
+
+impl TryFrom<reject_reason::Reason> for super::types::RejectReason {
+    type Error = tonic::Status;
+
+    fn try_from(value: reject_reason::Reason) -> Result<Self, Self::Error> {
+        Ok(match value {
             reject_reason::Reason::ModuleNotWf(_) => Self::ModuleNotWF,
             reject_reason::Reason::ModuleHashAlreadyExists(v) => Self::ModuleHashAlreadyExists {
                 contents: v.try_into()?,
@@ -2578,6 +2586,15 @@ impl TryFrom<RejectReason> for super::types::RejectReason {
     }
 }
 
+// Keep the strict conversion for dry-run responses and generated-type callers.
+impl TryFrom<RejectReason> for super::types::RejectReason {
+    type Error = tonic::Status;
+
+    fn try_from(value: RejectReason) -> Result<Self, Self::Error> {
+        value.reason.require()?.try_into()
+    }
+}
+
 impl TryFrom<NextAccountSequenceNumber> for super::types::queries::AccountNonceResponse {
     type Error = tonic::Status;
 
@@ -2673,7 +2690,7 @@ impl TryFrom<InvokeInstanceResponse> for super::types::smart_contracts::InvokeCo
         let result = match response.result.require()? {
             invoke_instance_response::Result::Failure(value) => InvokeContractResult::Failure {
                 return_value: value.return_value.map(|b| ReturnValue { value: b }),
-                reason: Upward::from(value.reason.map(TryFrom::try_from).transpose()?),
+                reason: value.reason.require()?.try_into()?,
                 used_energy: value.used_energy.require()?.into(),
             },
             invoke_instance_response::Result::Success(value) => InvokeContractResult::Success {
@@ -4426,6 +4443,9 @@ impl TryFrom<ConsensusDetailedStatus> for super::types::queries::ConsensusDetail
         })
     }
 }
+
+#[cfg(test)]
+mod reject_reason_tests;
 
 #[cfg(test)]
 mod test {
